@@ -4,7 +4,7 @@
 
 ## 环境与模型
 
-在仓库根目录运行。Windows 实时采集使用支持 DirectShow 的 FFmpeg 8.1.1。公开对比需要能解开 7z 的 bsdtar，Windows 自带的 `tar.exe` 已验证。
+在仓库根目录运行。Windows USB 实时采集需要支持 DirectShow 的 FFmpeg。公开对比需要能解开 7z 的 bsdtar，Windows 自带的 `tar.exe` 已验证。
 
 ```powershell
 conda env create -f environment.yml
@@ -12,7 +12,6 @@ conda activate SVP_env
 conda install -c conda-forge pillow tk pip
 python -m pip install -r requirements-stereo-cuda.txt
 python -m src.prepare_pretrained
-python -m src.prepare_pretrained --verify-only
 ```
 
 已有 `SVP_env` 可从激活环境开始。参考环境为 Windows、Python 3.11.18、OpenCV 4.13.0、RTX 5060 Laptop、Torch 2.7.1+cu128、torchvision 0.22.1+cu128 和 timm 0.6.13。两个网络需要支持 CUDA 12.8 的驱动和兼容 NVIDIA GPU。CPU 可运行 `python -m src.cli --no-export` 和单元测试。
@@ -26,13 +25,13 @@ python -m src.prepare_pretrained --verify-only
 
 ## 五面板快速验收
 
-用仓库自带的已校正 Adirondack 图片和场景 Q 做静态回放。五个面板、深度/视差、暂停、继续和保存与 USB 路径共用。
+Windows 下运行 `.\start_live_replay.cmd` 即可用仓库自带的已校正 Adirondack 图片和场景 Q 做静态回放。五个面板、深度/视差、暂停、继续和保存与 USB 路径共用。也可显式指定公开场景。
 
 ```powershell
 python -m src.live_demo --config config/live_demo.example.json --middlebury-replay --output-root artifacts/live_demo
 ```
 
-接入 USB 相机时，先按[相机采集与标定](../hardware/camera_demo.md)生成该套相机的标定映射，再按[实时说明](../hardware/live_demo.md)启动。USB 设备须输出左右拼接流，双目顺序、镜头焦点和分辨率须与标定一致。静态回放可检验软件链路，真实同步、动态延迟和距离精度需要实物验证。
+接入 USB 相机时，按[实时说明](../hardware/live_demo.md)传入这套设备现有的标定或校正 NPZ。没有匹配文件时再按[相机采集与标定](../hardware/camera_demo.md)准备。USB 设备须输出左右拼接流，双目顺序、镜头焦点和分辨率须与标定一致。静态回放可检验软件链路，真实同步、动态延迟和距离精度需要实物验证。
 
 ## 重跑 181 对公开数据对比
 

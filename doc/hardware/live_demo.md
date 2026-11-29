@@ -10,11 +10,23 @@ Windows 下激活 `SVP_env`，从仓库根目录运行 `.\start_live_demo.cmd`�
 | 深度 / 视差 | 五面板同步切换。灰色表示无有效输出 |
 | 保存画面 | 保存合图、原始双目拼图和三路数值数组 |
 
-原生 FFmpeg 经本机 TCP 交付完整 BGR24 帧。结果和日志位于 `artifacts/live_demo/`，首帧记录为 `camera-connected.json`。相机模式会自动重试。`.\start_live_replay.cmd` 从配置指定的录像进入同样的窗口；没有录像和相机时，使用[公开静态回放](../algorithm/pretrained_comparison.md#五面板快速验收)。
+原生 FFmpeg 经本机 TCP 交付完整 BGR24 帧。结果和日志位于 `artifacts/live_demo/`，首帧记录为 `camera-connected.json`。相机模式会自动重试。`.\start_live_replay.cmd` 优先使用自有录像，否则打开[公开静态回放](../algorithm/pretrained_comparison.md#五面板快速验收)。
 
-## 一次配置
+## 最短启动方式
 
-先按[复现指南](../algorithm/pretrained_comparison.md)配置环境并验证模型。将 [live_demo.example.json](../../config/live_demo.example.json) 复制为同目录的 `live_demo.local.json`。引用已有的本地拍照配置、v2 标定选择文件和预训练配置，字段及相对路径约定见 [相机使用说明](camera_demo.md)。保持镜头焦点、摄像头间相对姿态和采集模式与 v2 标定相符。设置 `replay_file` 后可双击启动回放。
+按[复现指南](../algorithm/pretrained_comparison.md#环境与模型)准备一次环境和模型，再在已激活环境的 Windows 终端选择入口。USB 实时采集需要 PATH 中有支持 DirectShow 的 FFmpeg。已激活 Conda 环境可用 `conda install -c conda-forge ffmpeg` 安装。
+
+| 手头的文件 | 启动命令 |
+| --- | --- |
+| 想先看五面板，无相机或标定 | `.\start_live_replay.cmd` |
+| 同一套相机已有标定结果 | `.\start_live_demo.cmd "D:\calib\calibration.npz"` |
+| 同一套相机已有校正映射 | `.\start_live_demo.cmd "D:\calib\rectification.npz"` |
+
+可以在终端输入脚本名，再把标定文件拖进终端填入路径。也可以传入整个产物目录。程序优先使用目录中的 `rectification.npz`，否则从 `calibration.npz` 生成映射。常用标定可另存为 `config/calibration.local.npz`，以后直接启动。已有的本机配置和标定索引仍可继续用。搬动已校验索引时，可把两个 NPZ 放在索引旁边。
+
+默认设备名为 `USB Camera`。传入 NPZ 时，程序按其单目分辨率确定拼接尺寸。设备名、FFmpeg 路径或帧率需要调整时，从 [capture_ui.example.json](../../config/capture_ui.example.json) 复制为 `config/capture_ui.local.json`，修改对应项即可。默认回放使用公开 Middlebury。要切换成自有录像，在 `live_demo.local.json` 中填写 `replay_file`。
+
+NPZ 须来自当前这套实体相机，且双目相对位置、调焦、左右顺序和实际输出模式与标定时一致。换电脑可以沿用原标定。若没有匹配的标定，可先用 USB 原图预览或公开回放；需要实拍深度时按[标定指南](camera_demo.md)获得对应参数。
 
 自有录像须使用与当前标定一致的原生拼接模式。在关闭实时窗口后，可从已激活环境的 Windows 终端运行下例，再将 AVI 路径填写到 `replay_file`。设备名或模式需要从本机采集配置取值。
 
@@ -24,7 +36,7 @@ ffmpeg -f dshow -video_size 2560x720 -framerate 30 -vcodec mjpeg -i "video=USB C
 
 BANet 和 IGEV 使用官方预训练权重，由独立进程在首次计算时加载。可用 `igev_iterations` 选择 8 或 32 次迭代。每轮从最新的完整双目帧计算三种结果，算完后一起更新，跳过中间帧。同屏刷新率受三种算法的总耗时影响，启动时先显示双目预览。
 
-三方法统一采用每目 640×360 的校正图和 192 px 搜索上限。Q 映射到半尺寸坐标后再生成米制深度。界面中的帧率指应用更新的深度图，延迟从主机收齐帧起算。米制估计只适用于匹配有效的位置，独立测距精度待验收。
+三方法统一采用半尺寸校正图和 192 px 搜索上限。单目原始分辨率为 1280×720 时，匹配尺寸是 640×360。Q 映射到半尺寸坐标后再生成米制深度。界面中的帧率指应用更新的深度图，延迟从主机收齐帧起算。米制估计只适用于匹配有效的位置，独立测距精度待验收。
 
 ## 自动回放测速
 

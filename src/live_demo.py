@@ -16,6 +16,7 @@ from time import perf_counter
 import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
@@ -25,7 +26,10 @@ from PIL import Image, ImageTk
 from .camera_io import write_json
 from .config import load_offline_config
 from .datasets import load_middlebury_scene
-from .live_depth import BgrImage, LABELS, LiveGeometry, LiveProcessor, LiveResult, METHODS, ScalarMap, load_geometry, scaled_q
+from .live_depth import (
+    BgrImage, LABELS, LiveGeometry, LiveProcessor, LiveResult, METHODS, ScalarMap,
+    load_geometry, saved_image_size, scaled_q,
+)
 from .live_source import Frame, LatestFrame, capture_ffmpeg, receive_camera, replay_video
 
 
@@ -45,12 +49,40 @@ class Settings:
     far_m: float
 
 
-def load_settings(config: Path, iterations_override: int | None, *, public_replay: bool = False) -> Settings:
+def load_settings(
+    config: Path, iterations_override: int | None, *, public_replay: bool = False,
+    saved_replay: bool = False, calibration: Path | None = None,
+) -> Settings:
     raw: dict[str, Any] = json.loads(config.read_text(encoding="utf-8"))
+    replay_file: str | None = raw.get("replay_file")
+    public_replay = public_replay or (saved_replay and not replay_file)
     capture_name: str = "capture_ui.example.json" if public_replay else raw["capture_config"]
     capture_config: Path = config.parent / capture_name
+    if capture_name == "capture_ui.local.json" and not capture_config.exists():
+        capture_config = config.parent / "capture_ui.example.json"
     capture: dict[str, Any] = json.loads(capture_config.read_text(encoding="utf-8"))
-    replay_file: str | None = raw.get("replay_file")
+
+    selector: Path = config.parent / raw["calibration_selector"]
+    portable: Path = config.parent / "calibration.local.npz"
+    if not public_replay:
+        if calibration is None and not selector.is_file() and portable.is_file():
+            calibration = portable
+        if calibration is not None:
+            selector = calibration.resolve()
+            if selector.is_dir():
+                maps: Path = selector / "rectification.npz"
+                selector = maps if maps.is_file() else selector / "calibration.npz"
+            if not selector.is_file():
+                raise FileNotFoundError(f"找不到标定文件：{selector}")
+
+    if not public_replay and selector.is_file():
+        if selector.suffix.lower() == ".npz":
+            width, height = saved_image_size(selector)
+            capture["frame_wh"] = [2 * width, height]
+        elif calibration is not None or capture_config.name == "capture_ui.example.json":
+            width, height = json.loads(selector.read_text(encoding="utf-8"))["image_size_wh"]
+            capture["frame_wh"] = [2 * width, height]
+
     width, height = capture["frame_wh"]
     fps: int = capture["requested_fps"]
     scale: float = raw["image_scale"]
@@ -62,8 +94,7 @@ def load_settings(config: Path, iterations_override: int | None, *, public_repla
         raise ValueError("试验版需使用半尺寸、IGEV 8/32 次迭代和合法的深度显示范围")
     return Settings(
         capture, capture_config, config.parent / replay_file if replay_file else None, (width, height), fps,
-        config.parent / raw["calibration_selector"], config.parent / raw["models_config"],
-        scale, raw["sgbm"], iterations, near, far,
+        selector, config.parent / raw["models_config"], scale, raw["sgbm"], iterations, near, far,
     )
 
 
@@ -486,7 +517,9 @@ def replay_static(frame: BgrImage, fps: int, latest: LatestFrame, stop: Event) -
 
 def main() -> None:
     parser: argparse.ArgumentParser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=Path("config/live_demo.local.json"))
+    parser.add_argument("--config", type=Path, help="Defaults to local config when present, otherwise the example")
+    parser.add_argument("--calibration", type=Path, default=os.environ.get("STEREO_CALIBRATION"),
+                        help="Reuse a compatible calibration/rectification NPZ, its directory, or a checked selector")
     output: argparse._MutuallyExclusiveGroup = parser.add_mutually_exclusive_group(required=True)
     output.add_argument("--run-dir", type=Path)
     output.add_argument("--output-root", type=Path)
@@ -500,8 +533,16 @@ def main() -> None:
     parser.add_argument("--sample-frame", type=Path)
     parser.add_argument("--igev-iterations", type=int, choices=(8, 32))
     options: argparse.Namespace = parser.parse_args()
-    config_path: Path = options.config.resolve()
-    settings: Settings = load_settings(config_path, options.igev_iterations, public_replay=options.middlebury_replay)
+    config: Path = options.config or Path("config/live_demo.local.json")
+    if options.config is None and not config.exists():
+        config = Path("config/live_demo.example.json")
+    config_path: Path = config.resolve()
+    settings: Settings = load_settings(
+        config_path, options.igev_iterations, public_replay=options.middlebury_replay,
+        saved_replay=options.saved_replay, calibration=options.calibration,
+    )
+    if options.saved_replay and settings.replay_file is None:
+        options.middlebury_replay = True
     if options.native_launch_settings:
         if options.output_root is None:
             parser.error("--native-launch-settings requires --output-root")
@@ -526,9 +567,7 @@ def main() -> None:
         for key, value in values.items():
             print(f"{key}={value}")
         return
-    if options.saved_replay:
-        if settings.replay_file is None:
-            raise ValueError("本机配置缺少 replay_file，无法启动回放")
+    if options.saved_replay and not options.middlebury_replay:
         options.replay = settings.replay_file
     if options.replay is not None and not options.replay.is_file():
         raise FileNotFoundError(f"找不到回放视频：{options.replay}")
@@ -558,10 +597,14 @@ def main() -> None:
         else:
             geometry = load_geometry(settings.selector, settings.capture, settings.scale)
         processor = LiveProcessor(geometry, settings.sgbm, settings.models, root / "runtime", settings.iterations, stop)
-    except (OSError, KeyError, ValueError) as error:
+    except (OSError, KeyError, ValueError, BadZipFile, cv2.error) as error:
         if seconds is not None or options.middlebury_replay:
             raise
-        calibration_error = f"深度暂不可用：{error}"
+        calibration_error = (
+            "未找到标定文件，可用 start_live_demo.cmd 传入已有标定，或先用回放"
+            if isinstance(error, FileNotFoundError) and not settings.selector.is_file()
+            else f"深度暂不可用：{error}"
+        )
     if options.direct_camera:
         executable: Path = Path(settings.capture["ffmpeg_path"])
         if executable.parent != Path("."):
