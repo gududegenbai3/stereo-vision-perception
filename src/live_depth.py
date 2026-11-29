@@ -12,12 +12,14 @@ from pathlib import Path
 from threading import Event
 from time import perf_counter
 from typing import Any
+from zipfile import BadZipFile
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
 from .camera_io import calibrated_inputs, digest, sgbm_predict
+from .rectification import rectify_camera_parameters
 
 METHODS: tuple[str, ...] = ("sgbm", "banet", "igev")
 LABELS: dict[str, str] = {"sgbm": "SGBM", "banet": "BANet", "igev": "IGEV"}
@@ -53,36 +55,90 @@ def scaled_q(q: NDArray[np.float64], scale: float) -> NDArray[np.float64]:
     return q @ inverse_resize
 
 
+def _npz_size(data: np.lib.npyio.NpzFile) -> tuple[int, int]:
+    """Read the per-eye (width, height) stored by either calibration writer."""
+    values: NDArray[Any] = data["image_size_wh"] if "image_size_wh" in data else data["image_size"]
+    if values.shape != (2,) or values.dtype.kind not in "iu" or np.any(values < 2):
+        raise ValueError("标定文件需要有效的单目宽高")
+    return int(values[0]), int(values[1])
+
+
+def saved_image_size(path: Path) -> tuple[int, int]:
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            return _npz_size(data)
+    except (BadZipFile, KeyError, TypeError, ValueError) as error:
+        raise ValueError(f"无法从标定 NPZ 读取有效的单目宽高：{path}") from error
+
+
+def _load_npz_geometry(path: Path, size: tuple[int, int], scale: float) -> LiveGeometry:
+    width, height = size
+    with np.load(path, allow_pickle=False) as data:
+        if _npz_size(data) != size:
+            raise ValueError("校正映射尺寸与标定索引不一致")
+        if "Q" in data:
+            # The two calibration tools use different names for the same maps.
+            names: tuple[str, ...] = ("map1_x", "map1_y", "map2_x", "map2_y")
+            maps: dict[str, NDArray[Any]] = {
+                name: data[name] if name in data else data[name.replace("_", "")] for name in names
+            }
+            q: NDArray[np.float64] = np.asarray(data["Q"], dtype=np.float64)
+        else:
+            # Both writers store K in pixels and left-to-right T in metres.
+            k1, d1, k2, d2, rotation, translation = (
+                np.asarray(data[key], dtype=np.float64) for key in ("K1", "D1", "K2", "D2", "R", "T")
+            )
+            if not all(np.isfinite(value).all() for value in (k1, d1, k2, d2, rotation, translation)):
+                raise ValueError("相机标定包含非有限参数")
+            if any(matrix.shape != (3, 3) for matrix in (k1, k2, rotation)) or translation.size != 3:
+                raise ValueError("相机标定的内参、旋转或平移形状无效")
+            if min(k1[0, 0], k1[1, 1], k2[0, 0], k2[1, 1]) <= 0 or np.linalg.norm(translation) == 0:
+                raise ValueError("相机标定的焦距或基线无效")
+            if not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-6) or np.linalg.det(rotation) <= 0:
+                raise ValueError("相机标定的旋转矩阵无效")
+            rectification = rectify_camera_parameters(k1, d1, k2, d2, size, rotation, translation.reshape(3, 1))
+            maps = {
+                "map1_x": rectification.map1_x, "map1_y": rectification.map1_y,
+                "map2_x": rectification.map2_x, "map2_y": rectification.map2_y,
+            }
+            q = rectification.q
+    if any(values.shape != (height, width) or values.dtype != np.float32 or not np.isfinite(values).all()
+           for values in maps.values()):
+        raise ValueError("校正映射格式或尺寸有误")
+    maps["image_size"] = np.asarray(size)
+    resized_q: NDArray[np.float64] = scaled_q(q, scale)
+    if resized_q[3, 2] <= 0:
+        raise ValueError("校正参数与正水平视差不匹配，请检查左右目顺序和基线")
+    return LiveGeometry(maps, size, resized_q, scale)
+
+
 def load_geometry(selector_path: Path, capture: dict[str, Any], scale: float) -> LiveGeometry:
-    """Verify the exact v2 files against a selector and the configured camera mode."""
-    selector: dict[str, Any] = json.loads(selector_path.read_text(encoding="utf-8"))
-    if selector["status"] != "display_calibration_independently_checked_geometry_only":
-        raise ValueError("标定未完成独立校正检查")
-    width, height = selector["image_size_wh"]
-    if (
-        selector["rig_id"] != capture["rig_id"]
-        or capture["physical_order"] != "left_half_is_left_camera"
-        or capture["rectified"] is not False
-        or capture["frame_wh"] != [2 * width, height]
-    ):
-        raise ValueError("相机、左右顺序或分辨率与标定不匹配")
-    verified_paths: dict[str, Path] = {}
-    for name in ("calibration", "rectification"):
-        path: Path = selector_path.parent / selector[f"{name}_npz"]
-        if digest(path) != selector[f"{name}_sha256"]:
-            raise ValueError(f"标定文件校验失败：{name}")
-        verified_paths[name] = path
-    with np.load(verified_paths["rectification"], allow_pickle=False) as data:
-        maps: dict[str, NDArray[Any]] = {
-            name: data[name] for name in ("image_size", "map1_x", "map1_y", "map2_x", "map2_y")
-        }
-        if tuple(maps["image_size"]) != (width, height) or any(
-            values.shape != (height, width) or values.dtype != np.float32 or not np.isfinite(values).all()
-            for key, values in maps.items() if key != "image_size"
-        ):
-            raise ValueError("校正映射格式或尺寸有误")
-        q: NDArray[np.float64] = scaled_q(np.asarray(data["Q"], dtype=np.float64), scale)
-    return LiveGeometry(maps, (width, height), q, scale)
+    """Load a checked selector or reuse a saved NPZ from the same physical rig."""
+    if capture["physical_order"] != "left_half_is_left_camera" or capture["rectified"] is not False:
+        raise ValueError("采集配置须为左目在左的未校正双目拼接")
+    rectification_path: Path
+    if selector_path.suffix.lower() == ".npz":
+        rectification_path = selector_path
+        width, height = saved_image_size(rectification_path)
+    else:
+        selector: dict[str, Any] = json.loads(selector_path.read_text(encoding="utf-8"))
+        if selector["status"] != "display_calibration_independently_checked_geometry_only":
+            raise ValueError("标定索引未通过独立校正检查")
+        if selector["rig_id"] != capture["rig_id"]:
+            raise ValueError("采集配置的相机编号与标定索引不一致")
+        width, height = selector["image_size_wh"]
+        for name in ("calibration", "rectification"):
+            path: Path = selector_path.parent / selector[f"{name}_npz"]
+            if not path.is_file():
+                # Absolute paths from another checkout may have moved with their files.
+                path = selector_path.parent / path.name
+            if digest(path) != selector[f"{name}_sha256"]:
+                raise ValueError(f"标定文件校验失败：{name}")
+            if name == "rectification":
+                rectification_path = path
+    if list(capture["frame_wh"]) != [2 * width, height]:
+        raise ValueError(f"采集尺寸与标定不符，当前标定需要 {2 * width}×{height} 双目拼接")
+    return _load_npz_geometry(rectification_path, (width, height), scale)
 
 
 def make_depth(

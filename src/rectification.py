@@ -31,16 +31,27 @@ class StereoRectification:
 
 def build_rectification(calibration: StereoCalibration, alpha: float = 0.0) -> StereoRectification:
     """CALIB_ZERO_DISPARITY, original size; reject vertical-baseline solutions."""
+    return rectify_camera_parameters(
+        calibration.k1, calibration.d1, calibration.k2, calibration.d2, calibration.image_size_wh,
+        calibration.rotation, calibration.translation_m, alpha,
+    )
+
+
+def rectify_camera_parameters(
+    k1: NDArray[np.float64], d1: NDArray[np.float64],
+    k2: NDArray[np.float64], d2: NDArray[np.float64],
+    size: tuple[int, int], rotation: NDArray[np.float64],
+    translation_m: NDArray[np.float64], alpha: float = 0.0,
+) -> StereoRectification:
+    """Generate native-size maps from pixel intrinsics and left-to-right extrinsics in metres."""
     if not 0 <= alpha <= 1:
         raise ValueError("Rectification alpha must be within [0,1]")
-    size: tuple[int, int] = calibration.image_size_wh
-    r1, r2, p1, p2, q, roi1, roi2 = cv2.stereoRectify(calibration.k1, calibration.d1, calibration.k2,
-        calibration.d2, size, calibration.rotation, calibration.translation_m,
+    r1, r2, p1, p2, q, roi1, roi2 = cv2.stereoRectify(k1, d1, k2, d2, size, rotation, translation_m,
         flags=cv2.CALIB_ZERO_DISPARITY, alpha=alpha, newImageSize=size)
     if abs(p2[0, 3]) < 1e-9 or abs(p2[1, 3]) > 1e-6:
         raise ValueError("This pipeline requires a horizontal stereo baseline")
-    map1_x, map1_y = cv2.initUndistortRectifyMap(calibration.k1, calibration.d1, r1, p1, size, cv2.CV_32FC1)
-    map2_x, map2_y = cv2.initUndistortRectifyMap(calibration.k2, calibration.d2, r2, p2, size, cv2.CV_32FC1)
+    map1_x, map1_y = cv2.initUndistortRectifyMap(k1, d1, r1, p1, size, cv2.CV_32FC1)
+    map2_x, map2_y = cv2.initUndistortRectifyMap(k2, d2, r2, p2, size, cv2.CV_32FC1)
     return StereoRectification(r1, r2, p1, p2, q, map1_x, map1_y, map2_x, map2_y, tuple(roi1), tuple(roi2), size)
 
 

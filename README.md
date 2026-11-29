@@ -16,7 +16,7 @@
 
 ### 现场实时试验版
 
-激活 `SVP_env` 后运行 [start_live_demo.cmd](start_live_demo.cmd) 自动连接双目相机，也可运行 [start_live_replay.cmd](start_live_replay.cmd) 回放本机已配置的视频。窗口默认同屏显示左右目和 SGBM、BANet、IGEV 的同帧结果，支持暂停和切换深度或视差。配置、测速和验证边界见[现场演示说明](doc/hardware/live_demo.md)。
+准备模型并激活 `SVP_env` 后，运行 [start_live_replay.cmd](start_live_replay.cmd) 可用仓库自带的双目图看三算法同框。接 USB 双目时，给 [start_live_demo.cmd](start_live_demo.cmd) 传入同一套相机已有的 `calibration.npz` 或 `rectification.npz`。换电脑可以沿用标定。命令示例和适用条件见[现场演示说明](doc/hardware/live_demo.md)。
 
 ## 项目结构
 

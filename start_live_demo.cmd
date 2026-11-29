@@ -24,6 +24,7 @@ if not exist "%STEREO_PYTHON%" (
   pause
   exit /b 1
 )
+if not "%~1"=="" if /i not "%~1"=="--saved-replay" if /i not "%~1"=="--direct-camera" set "STEREO_CALIBRATION=%~f1"
 pushd "%~dp0" || exit /b 1
 if /i "%~1"=="--saved-replay" goto replay
 if /i "%~1"=="--direct-camera" goto direct_camera
