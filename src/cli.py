@@ -18,7 +18,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """运行离线流程或标定流程，成功时输出 JSON，失败时返回 1。"""
     parser: argparse.ArgumentParser = argparse.ArgumentParser(
         prog="python -m src.cli",
-        description="Middlebury 离线重建或基于棋盘格的双目标定。",
+        description="Middlebury 离线重建或使用棋盘格和圆点阵列进行双目标定。",
     )
     parser.add_argument(
         "--calibrate",

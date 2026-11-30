@@ -4,11 +4,19 @@
 
 ## 当前状态
 
-当前版本为 **V0**。已在本地 `SVP_env` 验证 Middlebury 单场景离线流程，包括读图、SGBM、米制重投影、视差评估与产物导出。CLI 提供一键运行，Notebook 用于逐步检查中间结果。
-
-2026-11-15 用新采集的 `标定集2`（20 幅 3840×1080 左右拼图）完成一次真实双目标定：15 对使用 9×6 棋盘格（格长实测 21.0 mm）、5 对使用圆点阵列（行距 16.95 mm、行内间距 33.9 mm、直径 13.5 mm），20 对全部有效；单目 RMS 0.75 / 0.77 px，双目 RMS 1.01 px，校正后垂直残差均值 1.15 px（P95 2.51 px），光学基线 108.82 mm，与“两摄像头间隔约 10 cm”的说明相符。产物按 `data/calibrations/hbvcam-4m2403hd-v22/calib_set2_v2/` 归档，详见[双目标定命令行入口](#双目标定命令行入口)。采集、标定与校正的代码已在 `src/`，独立测距评价仍待完成。
+当前版本为 **V0**。已在本地 `SVP_env` 验证 Middlebury 单场景离线流程，包括读图、SGBM、米制重投影、视差评估与产物导出。CLI 提供一键运行，Notebook 用于逐步检查中间结果。已增加独立相机拍照、显示屏标定、校正及官方预训练对照入口；真实米制重建与独立测距仍待联调，具体状态见 [V0 执行计划](doc/exe_plans/active/V0_stereo_pipeline.md)。
 
 最新进展、验收证据、阻碍与下一步以 [V0 执行计划](doc/exe_plans/active/V0_stereo_pipeline.md) 为准。计划完成并通过验收后归入 `completed/`，管理方式见[执行计划索引](doc/exe_plans/README.md)。
+
+相机使用方法见[拍照、标定与三方法对照](doc/hardware/camera_demo.md)。共享配置为 `config/*.example.json`，复制为 `.local.json` 后填写本机参数；照片、标定、权重及产物默认留在忽略目录。该入口不改变默认离线 CLI 或基础环境，网络推理依赖可选安装。
+
+### 三种算法对比
+
+[复现指南](doc/algorithm/pretrained_comparison.md)提供官方权重校验、181 对公开数据的定量对比和无需 USB 的同屏回放。已有默认 Middlebury 入口仍使用 SGBM。
+
+### 现场实时试验版
+
+准备模型并激活 `SVP_env` 后，运行 [start_live_replay.cmd](start_live_replay.cmd) 可用仓库自带的双目图看三算法同框。接 USB 双目时，给 [start_live_demo.cmd](start_live_demo.cmd) 传入同一套相机已有的 `calibration.npz` 或 `rectification.npz`。换电脑可以沿用标定。命令示例和适用条件见[现场演示说明](doc/hardware/live_demo.md)。
 
 ## 项目结构
 
@@ -18,10 +26,10 @@
 ├── ARCHITECTURE.md            Python 模块职责、命名与依赖约定
 ├── shortcuts.md                自然语言对应的 Git / GitHub 操作
 ├── .gitignore                  本地环境、缓存与运行产物的忽略规则
+├── data/                        本机采集与标定产物，Git 忽略
 ├── environment.yml             Python、算法与 JupyterLab 的 Conda 依赖
 ├── MiddEval3-Q/                 Middlebury 四分之一分辨率双目图和标定（本地）
 ├── MiddEval3-GT0/               Middlebury 左视差真值和遮挡掩码（本地）
-├── data/                       本机采集与标定产物，Git 忽略
 ├── doc/
 │   ├── algorithm/algorithm.md  算法流程、接口与验收要求
 │   ├── hardware/               硬件说明与规格图片
@@ -33,10 +41,10 @@
 │       └── completed/          已验收归档的计划
 ├── config/
 │   ├── hardware.json           机器可读硬件参数与已知状态
-│   ├── calibration.json        标定输入目录、棋盘格、基线尺度与产物路径
+│   ├── calibration.json        标定输入、标靶、尺度与产物路径
 │   └── offline.json            Middlebury 场景、数据路径与 SGBM 参数
 ├── notebook/environment.ipynb  分步运行和结果展示
-└── src/                        数据模型、标定、校正、算法模块、流程编排及 CLI
+└── src/                        数据模型、算法模块、流程编排及 CLI
 ```
 
 `doc/` 保存说明与记录，`config/` 保存配置，`src/` 保存实现。硬件参数以 [hardware.json](config/hardware.json) 为唯一机器可读来源（schema v2.1）；`document` 记录规格书页码与图片 SHA256，分组 `source` 与 `raw` 保留来源和原文，`uncertainties` 记录 U1–U8 的 `pending` 状态、`target_fields` 与 `resolution` 预留字段，`pending_summary` 汇总未决项，`ai_usage` 给出读取顺序与硬约束。含义、未知项和接入流程见[硬件说明](doc/hardware/hardware.md)。
@@ -59,7 +67,7 @@
 - 标准库：配置解析、路径、CSV/JSON 记录与 PLY 输出。
 - 开发环境：JupyterLab，使用 ipykernel 执行 Python，Matplotlib 显示图像、深度预览与指标。
 
-依赖记录在 [environment.yml](environment.yml)，环境名为 `SVP_env`，统一使用 conda-forge。文件限定 Python 3.11 和其他包的版本范围，不是完整锁文件。本地已验证 Python 3.11.11 + OpenCV 4.10.0（离线 Notebook）与 Python 3.11.17 + OpenCV 5.0.0（2026-11-15 标定）可导入并通过流程；离线 Notebook 已用 `SVP_env` 内核验证。OpenCV 5 的 `cv2.stereoRectify` 要求平移向量形状为 `(3, 1)`，代码已按此传参，同样适用于 4.x。新机器首次创建环境时，在仓库根目录执行：
+依赖记录在 [environment.yml](environment.yml)，环境名为 `SVP_env`，统一使用 conda-forge。文件限定 Python 3.11 和其他包的版本范围，不是完整锁文件。本地已验证 Python 3.11.11、OpenCV 4.10.0 和清单中的其他 Python 包可导入；离线 Notebook 已用 `SVP_env` 内核验证。新机器首次创建环境时，在仓库根目录执行：
 
 ```sh
 conda env create -f environment.yml
@@ -180,6 +188,8 @@ CLI 打印场景、指标与导出目录的 JSON，跳过导出时 `output_dir` 
 两种做法必须与实物一致，否则深度整体缩放；标靶尺寸每偏差 1%，深度同样偏差 1%。
 
 2026-11-15 的 `标定集2` 结果：20 对全部有效（15 对棋盘格 + 5 对圆点阵列），单目 RMS 0.75 / 0.77 px，双目 RMS 1.01 px，垂直残差 mean / P95 = 1.15 / 2.51 px，基线 108.82 mm。产物在 `data/calibrations/hbvcam-4m2403hd-v22/calib_set2_v2/`（Git 忽略）。同目录下的 `calib_set2_21mm_v1/`（仅棋盘格，基线 107.43 mm）与 `calib_set2_10cm_v1/`（按 100 mm 假设的 provisional 结果）为历史记录，已被 v2 取代。
+
+实时演示可直接读取同一相机的标定产物目录。使用非默认校正选项时传入 `rectification.npz`，它包含离线流程导出的映射和 Q。
 
 ## 协作方式
 

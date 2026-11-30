@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from .calibration import (
+from .target_calibration import (
     PairDetection,
     StereoCalibration,
     calibrate_stereo,
@@ -30,7 +30,7 @@ from .model import (
     ImageRoi,
     TargetSpec,
 )
-from .rectification import (
+from .target_rectification import (
     StereoRectification,
     VerticalResidual,
     build_rectification,

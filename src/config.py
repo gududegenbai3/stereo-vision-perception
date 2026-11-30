@@ -137,8 +137,6 @@ def load_calibration_config(
     FileNotFoundError；JSON、字段或参数无效时抛出 ValueError。
     """
     data: dict[str, object] = _read_json(path)
-    if square_size_mm_override is not None:
-        data["targets"] = _override_square_size(data["targets"], float(square_size_mm_override))
     if baseline_mm_override is not None:
         data["baseline_mm"] = float(baseline_mm_override)
     if output_dir_override is not None:
@@ -154,7 +152,10 @@ def load_calibration_config(
         layout: str = _required_text(data["capture_layout"], "capture_layout")
         if layout != "side_by_side":
             raise ValueError("capture_layout 目前只支持 side_by_side")
-        targets: tuple[TargetSpec, ...] = _parse_targets(data["targets"])
+        target_data: object = data["targets"]
+        if square_size_mm_override is not None:
+            target_data = _override_square_size(target_data, float(square_size_mm_override))
+        targets: tuple[TargetSpec, ...] = _parse_targets(target_data)
         distortion: dict[str, object] = _require_object(data["distortion"], "distortion")
         fix_k3: object = distortion["fix_k3"]
         if not isinstance(fix_k3, bool):
