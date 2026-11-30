@@ -22,6 +22,8 @@ CLI 通过 `pipeline.py` 运行单场景离线重建，Notebook 逐步调用相�
 | `live_source.py` | 完整拼接帧接收、重连状态及定时视频回放，只保留最新一帧 |
 | `live_depth.py` | 共用校正输入、半尺寸 Q、三个视差预测入口及米制深度，有独立 CUDA 推理进程 |
 | `live_demo.py` / `start_live_demo.cmd` | 实时同帧对照、暂停与恢复、自动回放测速及原生 FFmpeg 启停。部署入口可读出校验后的采集参数，通过本机 TCP 接收外部 FFmpeg 的完整帧。应用托管入口通过标准输出接收 |
+| `pantilt_panorama.py` | 双轴云台串口适配、按 pan/pitch 网格采集、逐视角 SGBM 深度、分行全景/深度拼图及单视角点云渲染；角度先验融合仅作实验，不替代米制标定 |
+| `pantilt_dense.py` | 高重叠密集网格采集；分行 Stitcher 保底，另有 homography 网格 + 深度 z-buffer 的实验拼接与点云输出 |
 | `disparity.py` | 用 SGBM 计算像素单位视差，返回匹配有效性信息 |
 | `reprojection.py` | 根据视差和校正几何计算深度、三维坐标及重建有效掩码 |
 | `evaluation.py` | 根据预测、真值和掩码计算误差与覆盖率 |

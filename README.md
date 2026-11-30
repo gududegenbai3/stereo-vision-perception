@@ -18,6 +18,12 @@
 
 准备模型并激活 `SVP_env` 后，运行 [start_live_replay.cmd](start_live_replay.cmd) 可用仓库自带的双目图看三算法同框。接 USB 双目时，给 [start_live_demo.cmd](start_live_demo.cmd) 传入同一套相机已有的 `calibration.npz` 或 `rectification.npz`。换电脑可以沿用标定。命令示例和适用条件见[现场演示说明](doc/hardware/live_demo.md)。
 
+### 云台双目扫描 Demo
+
+`src/pantilt_panorama.py` 接入 `pantilt-servo-driver` 的串口云台，按 pan/pitch 网格采集，生成分行 RGB 全景、逐视角 SGBM 深度拼图、单视角 BANet 点云/浮雕。2026-11-30 实机使用 pan ±45°、pitch 0–57°、28 视角；分行全景已跑通，单一米制全景受 pan 轴平移和开环角度限制未通过，说明与限制见[云台双目扫描实验](doc/hardware/pantilt_panorama.md)。
+
+`src/pantilt_dense.py` 提供 pan ±30°、7.5° 步进、pitch 0–28°、7° 步进的 45 视角高重叠网格；`--mode rows` 是稳定的分行 Stitcher 保底，`--mode grid` 用相邻 homography + 深度 z-buffer 尝试连续全景。该密集网格脚本尚未在硬件上实跑，使用前先看[密集云台双目采集与 homography 深度全景](doc/hardware/pantilt_dense.md)的 9 视角验证步骤。
+
 ## 项目结构
 
 ```text

@@ -1,0 +1,62 @@
+{
+  "port": "COM5",
+  "baud": 115200,
+  "driver_root": "../pantilt-servo-driver",
+  "pan_sign": null,
+  "pitch_sign": null,
+  "capture": {
+    "device_name": "USB Camera",
+    "ffmpeg_path": "ffmpeg",
+    "frame_wh": [2560, 720],
+    "fps": 30,
+    "warmup_frames": 6,
+    "select_frames": 3
+  },
+  "calibration": {
+    "selector": "current_calibration.local.json",
+    "scale": 0.5,
+    "allow_diagnostic": false
+  },
+  "scan": {
+    "pan_deg": [-15, 0, 15],
+    "pitch_deg": [0, 10, 20],
+    "pan_speed_dps": 80.0,
+    "pan_min_command_dps": 60.0,
+    "pan_tolerance_deg": 1.5,
+    "pan_interval_s": 0.05,
+    "pitch_speed_dps": 25.0,
+    "settle_s": 0.6,
+    "start_delay_s": 8.0
+  },
+  "depth": {
+    "max_disparity": 192,
+    "min_m": 0.8,
+    "max_m": 3.0,
+    "median_ksize": 5,
+    "min_component_px": 150,
+    "sgbm": {
+      "block": 5,
+      "input": "gray",
+      "mode": "SGBM",
+      "uniqueness_ratio": 5,
+      "speckle_window_size": 50,
+      "speckle_range": 2,
+      "disp12_max_diff": 1
+    }
+  },
+  "panorama": {
+    "pixels_per_degree": 6.0,
+    "inpaint_radius_px": 3
+  },
+  "stitch": {
+    "max_canvas_wh": [6000, 3000],
+    "min_inliers": 15
+  },
+  "render": {
+    "frames": 0,
+    "fps": 20,
+    "size_wh": [960, 720],
+    "max_render_points": 260000
+  },
+  "output_root": "../artifacts/pantilt_dense_quick"
+}
