@@ -16,6 +16,9 @@ CLI 通过 `pipeline.py` 运行单场景离线重建，Notebook 逐步调用相�
 | `calibration.py` | 类型化棋盘/角点/参数和纯函数单目/双目求解，不读配置 |
 | `display_calibration.py` / `display_calibration_report.py` | 按预先标记的拟合/独立验证角色求解和复算，保存本机 NPZ、报告及几何选择文件 |
 | `rectification.py` | 构建校正映射和重投影矩阵，对原始图像对应用校正 |
+| `target_calibration.py` | 棋盘格和非对称圆点阵列检测、米制双目标定与标定 NPZ |
+| `target_rectification.py` | 复用 `rectification.py` 的映射计算，统计垂直残差并保存校正 NPZ |
+| `calibration_run.py` | 编排左右拼图读取、标靶配对、求解和产物导出 |
 | `camera_io.py` / `provenance.py` | 采集完整性、固定映射预处理、实验 SGBM、文件身份和执行源码快照；无 Torch 依赖 |
 | `pretrained_stereo.py` | 可选官方 BANet/IGEV 推理适配，全键权重校验和最小兼容副本，不含训练入口 |
 | `camera_comparison.py` / `camera_report.py` | 冻结全部同输入样例、分进程推理及无真值定性图库，不修改默认匹配器 |
@@ -40,6 +43,7 @@ CLI 通过 `pipeline.py` 运行单场景离线重建，Notebook 逐步调用相�
 | 指令 | 用途 |
 |---|---|
 | `python -m src.cli --help` | 查看参数 |
+| `python -m src.cli --calibrate` | 读取 `config/calibration.json` 并导出离线标定产物，可用 `--config` 指定其他配置 |
 | `python -m src.cli` | 使用 `config/offline.json` 执行单场景离线流程，按配置导出 |
 | `python -m src.cli --config config/offline.json` | 显式指定配置，也可传入其他 JSON 路径 |
 | `python -m src.cli --no-export` | 计算重建和指标，跳过文件导出，可与 `--config` 组合 |
