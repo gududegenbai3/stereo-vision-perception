@@ -1,22 +1,36 @@
 # Stereo Vision Perception
 
-双目立体成像项目，使用 Python 3.11、OpenCV 和 NumPy，实现图像采集、双目标定、极线校正、SGBM 视差、深度与彩色点云重建，以及独立距离评估。后续研究方向为置信度驱动的主动深度感知。
+双目立体成像项目，使用 Python 3.11、OpenCV 和 NumPy，提供离线视差、深度和点云重建，以及 USB 采集、双目标定和三算法演示。
 
 ## 当前状态
 
-当前版本为 **V0**。已在本地 `SVP_env` 验证 Middlebury 单场景离线流程，包括读图、SGBM、米制重投影、视差评估与产物导出。CLI 提供一键运行，Notebook 用于逐步检查中间结果。已增加独立相机拍照、显示屏标定、校正及官方预训练对照入口；真实米制重建与独立测距仍待联调，具体状态见 [V0 执行计划](doc/exe_plans/active/V0_stereo_pipeline.md)。
+当前版本为 **V0**。默认使用 OpenCV SGBM。仓库自带 Middlebury Q 版样例，Adirondack 已验证读图、视差、米制重投影、真值评估和产物导出，视差 MAE 约为 1.304 px。
 
-最新进展、验收证据、阻碍与下一步以 [V0 执行计划](doc/exe_plans/active/V0_stereo_pipeline.md) 为准。计划完成并通过验收后归入 `completed/`，管理方式见[执行计划索引](doc/exe_plans/README.md)。
+- **真实相机**已验证单 UVC 左右拼接采集和显示屏棋盘格标定。该标定使用 20 对拟合图、6 对独立验证图，校正后垂直差 P95 为 1.292 px。另有独立的离线标靶入口，支持棋盘格和非对称圆点阵列。
+- **实时演示**可对同一双目帧显示 SGBM、BANet 和 IGEV 的深度或视差。已验证公开样例回放和一台 Windows 主机的 USB 采集，换机驱动适配、真实场景米制重建联调和独立实物测距仍待验收。
 
-相机使用方法见[拍照、标定与三方法对照](doc/hardware/camera_demo.md)。共享配置为 `config/*.example.json`，复制为 `.local.json` 后填写本机参数；照片、标定、权重及产物默认留在忽略目录。该入口不改变默认离线 CLI 或基础环境，网络推理依赖可选安装。
+验收证据、阻碍和下一步见 [V0 执行计划](doc/exe_plans/active/V0_stereo_pipeline.md)及[执行计划索引](doc/exe_plans/README.md)。
 
-### 三种算法对比
+## 快速开始
 
-[复现指南](doc/algorithm/pretrained_comparison.md)提供官方权重校验、181 对公开数据的定量对比和无需 USB 的同屏回放。已有默认 Middlebury 入口仍使用 SGBM。
+从仓库根目录运行。已有 `SVP_env` 时从激活环境开始。
 
-### 现场实时试验版
+```sh
+conda env create -f environment.yml
+conda activate SVP_env
+python -m src.cli --no-export
+```
 
-准备模型并激活 `SVP_env` 后，运行 [start_live_replay.cmd](start_live_replay.cmd) 可用仓库自带的双目图看三算法同框。接 USB 双目时，给 [start_live_demo.cmd](start_live_demo.cmd) 传入同一套相机已有的 `calibration.npz` 或 `rectification.npz`。换电脑可以沿用标定。命令示例和适用条件见[现场演示说明](doc/hardware/live_demo.md)。
+Windows 三算法演示需要按[复现指南](doc/algorithm/pretrained_comparison.md#环境与模型)准备 Pillow/Tk、CUDA 环境和经过 SHA-256 校验的官方权重。USB 采集另需支持 DirectShow 的 FFmpeg。
+
+```powershell
+.\start_live_replay.cmd
+.\start_live_demo.cmd "D:\calib\rectification.npz"
+```
+
+第一条命令默认回放仓库自带的 Adirondack。第二条也接受 `calibration.npz` 或产物目录。同一套相机换电脑可复用标定，前提是相对姿态、调焦、左右顺序和输出模式与标定时一致。使用非默认校正参数时传入已导出的 `rectification.npz`。设备配置、无标定预览及新标定的步骤见[实时说明](doc/hardware/live_demo.md)和[采集与显示屏标定](doc/hardware/camera_demo.md)。
+
+[公开数据评测](doc/exe_plans/completed/stereo_fair_evaluation.md)使用 15 对开发图选参、181 对图做正式比较。主指标在固定评价域内对超过 2 px 的误差和缺失输出计数，再对四个来源等权汇总。原版 SGBM 为 22.34%，IGEV 32 轮为 6.12%。复跑步骤见[复现指南](doc/algorithm/pretrained_comparison.md#重跑-181-对公开数据对比)。
 
 ## 项目结构
 
@@ -26,10 +40,12 @@
 ├── ARCHITECTURE.md            Python 模块职责、命名与依赖约定
 ├── shortcuts.md                自然语言对应的 Git / GitHub 操作
 ├── .gitignore                  本地环境、缓存与运行产物的忽略规则
-├── data/                        本机采集与标定产物，Git 忽略
+├── data/                        本机采集与离线标定产物
+├── artifacts/                   实时输出、模型缓存及公开评测产物，Git 忽略
 ├── environment.yml             Python、算法与 JupyterLab 的 Conda 依赖
-├── MiddEval3-Q/                 Middlebury 四分之一分辨率双目图和标定（本地）
-├── MiddEval3-GT0/               Middlebury 左视差真值和遮挡掩码（本地）
+├── requirements-stereo-cuda.txt Windows 三算法演示的可选 CUDA 依赖
+├── MiddEval3-Q/                 仓库自带的 Middlebury Q 版图像与标定
+├── MiddEval3-GT0/               仓库自带的 Middlebury 左视差真值与掩码
 ├── doc/
 │   ├── algorithm/algorithm.md  算法流程、接口与验收要求
 │   ├── hardware/               硬件说明与规格图片
@@ -42,8 +58,12 @@
 ├── config/
 │   ├── hardware.json           机器可读硬件参数与已知状态
 │   ├── calibration.json        标定输入、标靶、尺度与产物路径
+│   ├── *.example.json          采集、标定、实时演示和模型的共享模板
+│   ├── stereo_fair_*.json      公开评测配置与固定样本清单
 │   └── offline.json            Middlebury 场景、数据路径与 SGBM 参数
 ├── notebook/environment.ipynb  分步运行和结果展示
+├── start_live_*.cmd            Windows 实时与回放启动脚本
+├── tests/                      标定、采集、实时和评测回归测试
 └── src/                        数据模型、算法模块、流程编排及 CLI
 ```
 
@@ -95,7 +115,7 @@ python -m json.tool config/hardware.json
 
 ## 离线验证数据
 
-数据来自 [Middlebury Stereo v3 官方下载页](https://vision.middlebury.edu/stereo/submit3/)。首次获取时下载 `MiddEval3-data-Q.zip` 和 `MiddEval3-GT0-Q.zip`，分别解压到仓库根目录下的以下目录。路径均相对于仓库根目录。
+仓库已包含 Middlebury Q 版 15 个训练场景及其真值，以及 15 个无公开真值的测试场景。若需重新下载，可从 [Middlebury Stereo v3 官方下载页](https://vision.middlebury.edu/stereo/submit3/)获取 `MiddEval3-data-Q.zip` 和 `MiddEval3-GT0-Q.zip`，按下表放置。
 
 | 本地目录 | 文件与用途 |
 |---|---|
@@ -103,7 +123,7 @@ python -m json.tool config/hardware.json
 | `MiddEval3-GT0/trainingQ/<场景>/` | `disp0GT.pfm` 和 `mask0nocc.png`，用于比较左图视差及筛选非遮挡区域 |
 | `MiddEval3-Q/testQ/<场景>/` | 左右图与标定，可运行算法观察结果；官方未公开该划分的视差真值 |
 
-首轮可用两个 `trainingQ` 目录中的 `Adirondack`。按同名场景配对，沿用图像自带的校正几何；深度换算使用配套 `calib.txt` 的主点偏移 `doffs` 与毫米基线 `baseline`。本地数据需单独获取。
+默认运行两个 `trainingQ` 目录中的 `Adirondack`。按同名场景配对，沿用图像自带的校正几何；深度换算使用配套 `calib.txt` 的主点偏移 `doffs` 与毫米基线 `baseline`。
 
 Python 模块的命名、职责和导入方向见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 
@@ -160,7 +180,7 @@ CLI 打印场景、指标与导出目录的 JSON，跳过导出时 `output_dir` 
 
 ## 双目标定命令行入口
 
-`--calibrate` 读取 [calibration.json](config/calibration.json)，对目录中的左右拼图依次尝试配置里的标靶、求解内参与相对姿态、构建极线校正，并把产物写入 `output_dir`。配置中的路径同样相对配置文件所在目录解析。
+`--calibrate` 默认读取 [calibration.json](config/calibration.json)，对目录中的左右拼图依次尝试配置里的标靶、求解内参与相对姿态、构建极线校正，并把产物写入 `output_dir`。默认配置的真实标定图留在采集主机上。其他机器需准备自己的左右拼图和实测标靶尺寸，再用 `--config` 传入相应配置。相对路径以配置文件所在目录为准。
 
 支持的标靶在 `targets` 数组中按顺序尝试，先命中的类型生效：
 
@@ -206,7 +226,7 @@ CLI 打印场景、指标与导出目录的 JSON，跳过导出时 `output_dir` 
 ## 已知限制
 
 - 双目为软连接且基线可调；采集期间需要固定，改变基线或相对姿态后重新标定（U3）。
-- 单设备左右拼图或双设备模式、光学基线、左右顺序、手动控制能力与实际帧率仍需实测（U3、U4、U6、U8）。
+- 已验证的单 UVC 模式为左半对应左目、每目 1280×720。换设备或模式须重新核对左右顺序、实际帧率及成像控制。光心距和控制锁定仍是待验收项（U3、U4、U6、U8）。
 - 规格书存在畸变参数冲突（U1）和最大分辨率与模式表不一致（U2）；配置保留原始值，未采用任一值。
 - 未决项在 JSON 中统一为 `status: pending`，`resolution.value/evidence/recorded_at/note` 为预留字段；在实测或供应商确认后回填，未填写时不得当作已确认数据。
 - 设备读取时间不代表真实曝光同步；V0 优先使用静态场景。
